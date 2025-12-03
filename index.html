@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Examen Countdown - Software Development | KW1C</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #003D82 0%, #0066CC 100%);
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #333;
+        }
+
+        #app {
+            width: 100%;
+            max-width: 1200px;
+            padding: 20px;
+        }
+
+        .container {
+            background: linear-gradient(to bottom, #1a1a1a 0%, #1a1a1a 50%, white 50%, white 100%);
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 60px 40px;
+            text-align: center;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .header {
+            margin-bottom: 40px;
+            position: relative;
+            z-index: 2;
+        }
+
+        .logo {
+            font-size: 24px;
+            font-weight: 700;
+            color: #0066CC;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        h1 {
+            font-size: 42px;
+            font-weight: 700;
+            color: #ffffff;
+            margin-bottom: 10px;
+            line-height: 1.2;
+            text-shadow: 2px 2px 6px rgba(0, 0, 0, 0.7);
+        }
+
+        .subtitle {
+            font-size: 20px;
+            color: #e0e0e0;
+            margin-bottom: 10px;
+            text-shadow: 1px 1px 3px rgba(0, 0, 0, 0.5);
+        }
+
+        .exam-date {
+            font-size: 28px;
+            color: #00BFFF;
+            font-weight: 600;
+            margin-top: 20px;
+            text-shadow: 2px 2px 4px rgba(0, 0, 0, 0.5);
+        }
+
+        .canvas-container {
+            margin: 0 0 80px 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 40px;
+            position: relative;
+            z-index: 2;
+        }
+
+        #clockCanvas {
+            border-radius: 15px;
+        }
+
+        .countdown-display {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 20px;
+            max-width: 800px;
+            margin: 0 auto;
+            position: relative;
+            z-index: 2;
+        }
+
+        .time-unit {
+            background: linear-gradient(135deg, #003D82 0%, #0066CC 100%);
+            border-radius: 15px;
+            padding: 30px 20px;
+            box-shadow: 0 10px 30px rgba(0, 61, 130, 0.3);
+            transition: transform 0.3s ease;
+        }
+
+        .time-unit:hover {
+            transform: translateY(-5px);
+        }
+
+        .time-value {
+            font-size: 48px;
+            font-weight: 700;
+            color: white;
+            display: block;
+            margin-bottom: 10px;
+        }
+
+        .time-label {
+            font-size: 16px;
+            color: rgba(255, 255, 255, 0.9);
+            text-transform: uppercase;
+            letter-spacing: 1px;
+            font-weight: 600;
+        }
+
+        .motivation {
+            margin-top: 40px;
+            padding: 30px;
+            background: linear-gradient(135deg, rgba(0, 61, 130, 0.1) 0%, rgba(0, 102, 204, 0.1) 100%);
+            border-radius: 15px;
+            border-left: 5px solid #003D82;
+            position: relative;
+            z-index: 2;
+        }
+
+        .motivation h2 {
+            color: #003D82;
+            font-size: 24px;
+            margin-bottom: 15px;
+        }
+
+        .motivation p {
+            color: #4a5568;
+            font-size: 18px;
+            line-height: 1.6;
+        }
+
+        #fireworksCanvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 50%;
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        @media (max-width: 768px) {
+            h1 {
+                font-size: 32px;
+            }
+
+            .countdown-display {
+                grid-template-columns: repeat(2, 1fr);
+            }
+
+            .time-value {
+                font-size: 36px;
+            }
+
+            .container {
+                padding: 40px 20px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <div class="container">
+            <canvas id="fireworksCanvas"></canvas>
+            <div class="header">
+                <div class="logo">KW1C - Koning Willem I College</div>
+                <h1>Examen Countdown</h1>
+                <p class="subtitle">Software Development</p>
+                <p class="exam-date">Start: 5 januari 2026</p>
+            </div>
+
+            <div class="canvas-container">
+                <canvas id="clockCanvas" width="300" height="300"></canvas>
+            </div>
+
+            <div class="countdown-display">
+                <div class="time-unit">
+                    <span class="time-value">{{ days }}</span>
+                    <span class="time-label">Dagen</span>
+                </div>
+                <div class="time-unit">
+                    <span class="time-value">{{ hours }}</span>
+                    <span class="time-label">Uren</span>
+                </div>
+                <div class="time-unit">
+                    <span class="time-value">{{ minutes }}</span>
+                    <span class="time-label">Minuten</span>
+                </div>
+                <div class="time-unit">
+                    <span class="time-value">{{ seconds }}</span>
+                    <span class="time-label">Seconden</span>
+                </div>
+            </div>
+
+            <div class="motivation">
+                <h2>Binnenkort mag je laten zien dat je het kunt! 🚀</h2>
+                <p>De tijd tikt door... Elke dag is een stap dichter bij jouw examen. Blijf gefocust, oefen consistent en vertrouw op je voorbereiding. Succes!</p>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>
