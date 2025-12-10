@@ -374,7 +374,7 @@ createApp({
             seconds: 0,
             currentTime: '00:00:00',
             currentDate: '',
-            targetDate: new Date('2026-01-05T00:00:00'),
+            targetDate: new Date('2026-01-06T09:00:00'),
             fireworksCanvas: null,
             fireworksCtx: null,
             fireworks: [],
