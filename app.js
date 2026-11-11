@@ -27,12 +27,105 @@ function createReverbImpulse(ctx, duration = 2.0, decay = 2.5) {
     return impulse;
 }
 
-// Genereer vuurwerk explosie geluid met meerdere lagen en effecten
-function playExplosionSound() {
+// Genereer het "fluitende" geluid van een opstijgende vuurpijl
+// Een echte vuurpijl-fluit is een scherpe, doordringende toon met een licht
+// trillend (vibrato) karakter - geen zacht sissend geruis zonder toonhoogte.
+function playLaunchSound(pan = 0, scale = 1, duration = 0.9) {
     const ctx = initAudio();
     if (!ctx) return;
 
-    const now = ctx.currentTime;
+    // Verderaf vuurwerk: geluid komt iets later aan en is zachter
+    const delay = Math.max(0, (1 - scale) * 0.25);
+    const now = ctx.currentTime + delay;
+    const dur = Math.max(0.3, duration);
+
+    const baseFreq = 900 + Math.random() * 400;
+
+    // === Hoofdtoon: zaagtand (rijk aan boventonen) door een resonerend
+    // bandpass-filter - dat geeft de scherpe, doordringende fluittoon ===
+    const whistle = ctx.createOscillator();
+    whistle.type = 'sawtooth';
+    whistle.frequency.setValueAtTime(baseFreq * 0.75, now);
+    whistle.frequency.exponentialRampToValueAtTime(baseFreq * 1.5, now + dur);
+
+    // Vibrato: het lichte trillen dat een fluitpijl herkenbaar maakt
+    const vibrato = ctx.createOscillator();
+    vibrato.type = 'sine';
+    vibrato.frequency.value = 16 + Math.random() * 8;
+    const vibratoGain = ctx.createGain();
+    vibratoGain.gain.value = baseFreq * 0.025;
+    vibrato.connect(vibratoGain);
+    vibratoGain.connect(whistle.frequency);
+
+    const whistleFilter = ctx.createBiquadFilter();
+    whistleFilter.type = 'bandpass';
+    whistleFilter.frequency.setValueAtTime(baseFreq * 0.75, now);
+    whistleFilter.frequency.exponentialRampToValueAtTime(baseFreq * 1.5, now + dur);
+    whistleFilter.Q.value = 9;
+
+    const whistleGain = ctx.createGain();
+    const whistleVol = 0.38 * scale;
+    whistleGain.gain.setValueAtTime(0, now);
+    whistleGain.gain.linearRampToValueAtTime(whistleVol, now + 0.06);
+    whistleGain.gain.setValueAtTime(whistleVol, now + Math.max(0.06, dur - 0.12));
+    whistleGain.gain.linearRampToValueAtTime(0, now + dur);
+
+    whistle.connect(whistleFilter);
+    whistleFilter.connect(whistleGain);
+
+    // === Windgeruis: alleen een zachte, ondersteunende laag op de achtergrond ===
+    const bufferSize = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const hissBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const hissData = hissBuffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) {
+        hissData[i] = Math.random() * 2 - 1;
+    }
+
+    const hiss = ctx.createBufferSource();
+    hiss.buffer = hissBuffer;
+
+    const hissFilter = ctx.createBiquadFilter();
+    hissFilter.type = 'highpass';
+    hissFilter.frequency.value = 4500;
+
+    const hissGain = ctx.createGain();
+    const hissVol = 0.05 * scale;
+    hissGain.gain.setValueAtTime(0, now);
+    hissGain.gain.linearRampToValueAtTime(hissVol, now + 0.05);
+    hissGain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    hiss.connect(hissFilter);
+    hissFilter.connect(hissGain);
+
+    const panner = ctx.createStereoPanner();
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
+
+    const masterGain = ctx.createGain();
+    masterGain.gain.value = 0.9;
+
+    whistleGain.connect(panner);
+    hissGain.connect(panner);
+    panner.connect(masterGain);
+    masterGain.connect(ctx.destination);
+
+    whistle.start(now);
+    whistle.stop(now + dur);
+    vibrato.start(now);
+    vibrato.stop(now + dur);
+    hiss.start(now);
+    hiss.stop(now + dur);
+}
+
+// Genereer vuurwerk explosie geluid met meerdere lagen en effecten
+// pan: -1 (links) .. 1 (rechts) op basis van positie op het scherm
+// scale: afstand-factor, <1 = verderaf (zachter/gedempter), >1 = dichterbij (harder/voller)
+function playExplosionSound(pan = 0, scale = 1) {
+    const ctx = initAudio();
+    if (!ctx) return;
+
+    // Geluid van verderaf vuurwerk komt iets later aan (geluidssnelheid) en klinkt gedempter
+    const delay = Math.max(0, (1 - scale) * 0.3);
+    const now = ctx.currentTime + delay;
 
     // === LAAG 1: Diepe boom (lage frequenties) - VEEL HARDER ===
     const boom = ctx.createOscillator();
@@ -107,16 +200,22 @@ function playExplosionSound() {
     sparkle.connect(filterHigh);
     filterHigh.connect(sparkleGain);
 
-    // === EFFECTEN: Stereo panner voor ruimtelijkheid ===
+    // === EFFECTEN: Stereo panner voor ruimtelijkheid (positie op het scherm) ===
     const panner = ctx.createStereoPanner();
-    panner.pan.value = Math.random() * 2 - 1; // Random positie in stereo veld
+    panner.pan.value = Math.max(-1, Math.min(1, pan));
 
-    // === EFFECTEN: Reverb (convolver) ===
+    // === EFFECTEN: Reverb (convolver) - verderaf klinkt meer diffuus ===
     const convolver = ctx.createConvolver();
     convolver.buffer = createReverbImpulse(ctx, 2.5, 3);
 
     const reverbGain = ctx.createGain();
-    reverbGain.gain.value = 0.35; // Minder reverb voor meer directe punch
+    reverbGain.gain.value = Math.min(0.75, 0.35 + (1 - scale) * 0.3);
+
+    // === EFFECTEN: Lowpass filter - demping voor geluid van verder weg ===
+    const distanceFilter = ctx.createBiquadFilter();
+    distanceFilter.type = 'lowpass';
+    distanceFilter.frequency.value = Math.max(600, 1200 + scale * 6000);
+    distanceFilter.Q.value = 0.5;
 
     // === EFFECTEN: Compressor voor betere dynamiek (minder agressief) ===
     const compressor = ctx.createDynamicsCompressor();
@@ -126,9 +225,9 @@ function playExplosionSound() {
     compressor.attack.value = 0.001; // Sneller = behoud transients
     compressor.release.value = 0.15;
 
-    // === Master gain - VEEL HARDER ===
+    // === Master gain - schaalt mee met afstand (dichtbij = harder, verderaf = zachter) ===
     const masterGain = ctx.createGain();
-    masterGain.gain.value = 0.65; // Was 0.25, nu veel harder
+    masterGain.gain.value = 0.65 * Math.max(0.35, Math.min(1.3, scale));
 
     // === Verbind alles ===
     // Dry signaal (direct geluid) - Verhoogd
@@ -151,8 +250,9 @@ function playExplosionSound() {
     dryGain.connect(panner);
     reverbGain.connect(panner);
 
-    // Door compressor en master gain
-    panner.connect(compressor);
+    // Door distance-filter, compressor en master gain
+    panner.connect(distanceFilter);
+    distanceFilter.connect(compressor);
     compressor.connect(masterGain);
     masterGain.connect(ctx.destination);
 
@@ -172,13 +272,15 @@ function playExplosionSound() {
 
 // Particle class voor vuurwerk explosies
 class Particle {
-    constructor(x, y, color) {
+    constructor(x, y, color, scale = 1) {
         this.x = x;
         this.y = y;
         this.color = color;
+        this.scale = scale;
+        this.radius = 3 * scale;
         this.velocity = {
-            x: (Math.random() - 0.5) * 8,
-            y: (Math.random() - 0.5) * 8
+            x: (Math.random() - 0.5) * 8 * scale,
+            y: (Math.random() - 0.5) * 8 * scale
         };
         this.alpha = 1;
         this.decay = Math.random() * 0.015 + 0.015;
@@ -200,7 +302,7 @@ class Particle {
         ctx.globalAlpha = this.alpha;
         ctx.fillStyle = this.color;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
         ctx.fill();
         ctx.restore();
     }
@@ -254,22 +356,37 @@ class SmokeParticle {
 
 // Firework class voor opstijgende raket
 class Firework {
-    constructor(x, y, targetY, color, isFlash = false) {
+    constructor(x, y, targetX, targetY, color, isFlash = false, scale = 1, canvasWidth = window.innerWidth) {
         this.x = x;
         this.y = y;
+        this.targetX = targetX;
         this.targetY = targetY;
         this.color = color;
-        this.velocity = (targetY - y) / 60;
+        this.isFlash = isFlash;
+        this.scale = scale; // afstand-factor: <1 verderaf, >1 dichterbij
+        this.canvasWidth = canvasWidth;
+
+        // Vluchttijd licht gevarieerd voor natuurlijke mix van hoeken/snelheden
+        this.flightFrames = 55 + Math.random() * 20;
+        this.velocityX = (targetX - x) / this.flightFrames;
+        this.velocityY = (targetY - y) / this.flightFrames;
+
         this.exploded = false;
         this.particles = [];
         this.smoke = [];
-        this.isFlash = isFlash;
         this.flashIntensity = 0;
+
+        // Stereo positie op basis van lanceerpositie op het scherm
+        this.pan = Math.max(-1, Math.min(1, (x / this.canvasWidth) * 2 - 1));
+
+        // Speel het fluit/sis-geluid van de opstijgende vuurpijl
+        playLaunchSound(this.pan, this.scale, this.flightFrames / 60);
     }
 
     update() {
         if (!this.exploded) {
-            this.y += this.velocity;
+            this.x += this.velocityX;
+            this.y += this.velocityY;
             if (this.y <= this.targetY) {
                 this.explode();
             }
@@ -291,11 +408,14 @@ class Firework {
     explode() {
         this.exploded = true;
 
+        // Pan opnieuw bepalen op de uiteindelijke positie (na schuine vlucht)
+        this.pan = Math.max(-1, Math.min(1, (this.x / this.canvasWidth) * 2 - 1));
+
         if (this.isFlash) {
             // Witte flash vuurwerk - VEEL meer particles
-            const particleCount = 200;
+            const particleCount = Math.round(200 * this.scale);
             for (let i = 0; i < particleCount; i++) {
-                this.particles.push(new Particle(this.x, this.y, '#ffffff'));
+                this.particles.push(new Particle(this.x, this.y, '#ffffff', this.scale));
             }
             this.flashIntensity = 1.0; // Trigger flash effect
 
@@ -311,9 +431,9 @@ class Firework {
             }
         } else {
             // Normale explosie
-            const particleCount = 100;
+            const particleCount = Math.round(100 * this.scale);
             for (let i = 0; i < particleCount; i++) {
-                this.particles.push(new Particle(this.x, this.y, this.color));
+                this.particles.push(new Particle(this.x, this.y, this.color, this.scale));
             }
 
             // Wat rook particles (30% kans op zichtbare rook)
@@ -330,22 +450,23 @@ class Firework {
             }
         }
 
-        // Speel explosie geluid af
-        playExplosionSound();
+        // Speel explosie geluid af (knal + uiteenspatten), aangepast aan positie en afstand
+        playExplosionSound(this.pan, this.scale);
     }
 
     draw(ctx) {
         if (!this.exploded) {
             ctx.save();
             ctx.fillStyle = this.color;
+            const r = 3 * this.scale;
             ctx.beginPath();
-            ctx.arc(this.x, this.y, 3, 0, Math.PI * 2);
+            ctx.arc(this.x, this.y, r, 0, Math.PI * 2);
             ctx.fill();
 
-            // Trail effect
+            // Trail effect - in de richting vanwaar de vuurpijl komt
             ctx.globalAlpha = 0.5;
             ctx.beginPath();
-            ctx.arc(this.x, this.y + 10, 2, 0, Math.PI * 2);
+            ctx.arc(this.x - this.velocityX * 1.5, this.y - this.velocityY * 1.5, r * 0.7, 0, Math.PI * 2);
             ctx.fill();
             ctx.restore();
         } else {
@@ -513,6 +634,36 @@ createApp({
             }
         },
 
+        // Bepaal een lanceertrajectory vanuit een willekeurige hoek (links, rechts of midden)
+        pickTrajectory(canvas) {
+            const startY = canvas.height * 0.95;
+            const targetY = canvas.height * 0.1 + Math.random() * canvas.height * 0.4;
+
+            let startX, targetX;
+            const originType = Math.random();
+
+            if (originType < 0.3) {
+                // Vanuit de linkerhoek, schuin omhoog naar rechts
+                startX = canvas.width * (Math.random() * 0.12);
+                targetX = startX + canvas.width * (0.25 + Math.random() * 0.4);
+            } else if (originType < 0.6) {
+                // Vanuit de rechterhoek, schuin omhoog naar links
+                startX = canvas.width * (0.88 + Math.random() * 0.12);
+                targetX = startX - canvas.width * (0.25 + Math.random() * 0.4);
+            } else {
+                // Vanuit het midden/onderaan, bijna recht omhoog met lichte afwijking
+                startX = Math.random() * canvas.width;
+                targetX = startX + (Math.random() - 0.5) * canvas.width * 0.15;
+            }
+
+            targetX = Math.max(0, Math.min(canvas.width, targetX));
+
+            // Afstand-simulatie: <1 = verderaf (kleiner/zachter), >1 = dichtbij (groter/harder)
+            const scale = 0.5 + Math.random() * 0.9;
+
+            return { startX, startY, targetX, targetY, scale };
+        },
+
         launchRandomFirework() {
             const canvas = this.fireworksCanvas;
             const colors = [
@@ -528,24 +679,19 @@ createApp({
                 '#ffffff'  // Wit
             ];
 
-            const x = Math.random() * canvas.width;
-            // Start onderaan de bovenste helft (bijna bij 100% van de canvas hoogte)
-            const startY = canvas.height * 0.95;
-            // Explodeer in het bovenste gedeelte (tussen 10% en 50% van de canvas hoogte)
-            const targetY = canvas.height * 0.1 + Math.random() * canvas.height * 0.4;
+            const t = this.pickTrajectory(canvas);
 
             // 15% kans op wit flash vuurwerk
             const isFlash = Math.random() < 0.15;
             const color = isFlash ? '#ffffff' : colors[Math.floor(Math.random() * colors.length)];
 
-            this.fireworks.push(new Firework(x, startY, targetY, color, isFlash));
+            this.fireworks.push(new Firework(t.startX, t.startY, t.targetX, t.targetY, color, isFlash, t.scale, canvas.width));
 
             // Soms meerdere vuurwerken tegelijk (maar niet bij flash)
             if (!isFlash && Math.random() > 0.7) {
-                const x2 = Math.random() * canvas.width;
-                const targetY2 = canvas.height * 0.1 + Math.random() * canvas.height * 0.4;
+                const t2 = this.pickTrajectory(canvas);
                 const color2 = colors[Math.floor(Math.random() * colors.length)];
-                this.fireworks.push(new Firework(x2, startY, targetY2, color2, false));
+                this.fireworks.push(new Firework(t2.startX, t2.startY, t2.targetX, t2.targetY, color2, false, t2.scale, canvas.width));
             }
         },
 
